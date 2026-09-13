@@ -8,6 +8,8 @@ import cpw.mods.modlauncher.api.IModuleLayerManager;
 import cpw.mods.modlauncher.api.ITransformationService;
 import cpw.mods.modlauncher.api.ITransformer;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
+import joptsimple.ArgumentAcceptingOptionSpec;
+import joptsimple.OptionSpecBuilder;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.spongepowered.asm.launch.MixinBootstrap;
 import org.spongepowered.asm.launch.MixinLaunchPlugin;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 import static io.github.steelwoolmc.mixintransmog.Constants.LOG;
 
@@ -53,8 +56,31 @@ public class MixinTransformationService implements ITransformationService {
         }
     }
 
-    public MixinTransformationService() {
-        LOG.info("Mixin Transmogrifier is definitely up to no good...");
+    private ArgumentAcceptingOptionSpec<String> mixinArgSpec;
+    private List<String> capturedArgs;
+    private boolean disguiseName;
+
+    @Override
+    public String name() {
+        return disguiseName ? "mixin" : "mixin-booster-" + getClass().getPackageName().replace('.', '-');
+    }
+
+    @Override
+    public void arguments(BiFunction<String, String, OptionSpecBuilder> argumentBuilder) {
+        disguiseName = true;
+        mixinArgSpec = argumentBuilder.apply("config", "a mixin config to load")
+            .withRequiredArg().ofType(String.class);
+    }
+
+    @Override
+    public void argumentValues(OptionResult option) {
+        capturedArgs = option.values(mixinArgSpec);
+        disguiseName = false;
+    }
+
+    @Override
+    public void onLoad(IEnvironment env, Set<String> otherServices) {
+        LOG.info("Mixin Booster {} is definitely up to no good...", getClass().getName());
         try {
             InstrumentationHack.inject();
         } catch (Throwable t) {
@@ -62,16 +88,8 @@ public class MixinTransformationService implements ITransformationService {
             throw new RuntimeException(t);
         }
         replaceMixinLaunchPlugin();
-        LOG.info("crimes against java were committed");
-    }
+        LOG.info("Crimes against java were committed by {}", getClass().getName());
 
-    @Override
-    public String name() {
-        return "mixin-transmogrifier";
-    }
-
-    @Override
-    public void onLoad(IEnvironment env, Set<String> otherServices) {
         LOG.debug("onLoad called");
         LOG.debug(String.join(", ", otherServices));
 
@@ -117,7 +135,7 @@ public class MixinTransformationService implements ITransformationService {
 
             // The actual init invocations
             mixinBootstrapStartMethod.invoke(null);
-            mixinPluginInitMethod.invoke(launchPlugin, environment, List.of());
+            mixinPluginInitMethod.invoke(launchPlugin, environment, this.capturedArgs);
         } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException e) {
             throw new RuntimeException(e);
         }
